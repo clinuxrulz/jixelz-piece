@@ -9,11 +9,11 @@
 //              ______
 //            /        \             <- top side stretches OUT by waist_pinch
 //        .--'            '--.
-//       /   rounded corner   \
+//       /                      \
 //      |                      |
 //  (tab)                      (tab)  <- oval side tabs; side arc bows IN
 //      |                      |         by waist_pinch between tab and corner
-//       \   rounded corner   /
+//       \                      /
 //        '--.            .--'
 //            \__________/           <- bottom socket
 //
@@ -44,6 +44,9 @@
 //    4. Join the right side arc to the mirrored top socket arc with a
 //       circular corner blend of radius corner_radius, tangent to both
 //       arcs.  That gives the +X,+Y quadrant (no kink at either end).
+//       With corner_radius = 0 the blend vanishes: the side arc and the
+//       socket arc meet at the square corner (BODY_A, BODY_A), so the
+//       four body corners are sharp (square) corners.
 //    5. Mirror the quadrant across the Y axis and across the X axis to get
 //       the full piece (tabs on left/right, sockets on top/bottom).
 //
@@ -76,8 +79,10 @@
 body_size = 8.40;
 
 // Radius of the circular corner blend that joins the concave side arc to
-// the convex socket-side arc (all four corners).
-corner_radius = 0.82;
+// the convex socket-side arc (all four corners). Set to 0 for sharp
+// (square) corners: the side arc and the socket arc then meet at the
+// square corner (body_size/2, body_size/2) with no rounded corner.
+corner_radius = 0;
 
 // How far the circular body side bows INWARD from the shoulder line at its
 // deepest point. The top side bows OUTWARD by the same amount, which is
@@ -146,7 +151,7 @@ BODY_A       = body_size / 2;
 TAB_A        = tab_height / 2;            // tangential (along-side) semi-axis
 TAB_B        = tab_depth / 2;             // outward semi-axis
 TAB_H        = tab_protrusion - TAB_B;    // oval centre outside shoulder line
-RC_PRINT     = corner_radius - clearance / 2;
+RC_PRINT     = max(0, corner_radius - clearance / 2);
 PITCH        = body_size;                 // lattice pitch (shoulder to shoulder)
 
 // --- Circular body side + corner blend geometry ------------------------
@@ -159,6 +164,15 @@ function signed_delta(a, b) =
 function ellipse_g(th, a, b)  = sqrt(pow(cos(th) / b, 2) + pow(sin(th) / a, 2));
 function ellipse_nx(th, a, b) = (cos(th) / b) / ellipse_g(th, a, b);
 function ellipse_ny(th, a, b) = (sin(th) / a) / ellipse_g(th, a, b);
+
+// Remove consecutive duplicate points. Needed when the corner blend
+// vanishes (corner_radius = 0): the side arc and the socket arc then meet
+// at the same square corner point.
+function dedupe(l) =
+    let (n = len(l))
+        [for (i = [0 : n - 1])
+            if (i == 0 || (l[i][0] != l[i-1][0] || l[i][1] != l[i-1][1]))
+                l[i]];
 
 // The non-tab side is a circle of radius SIDE_R = body_size.  Its centre
 // sits outside the body, so its inward-facing arc passes through
@@ -278,9 +292,14 @@ echo(str("tab oval: height ", tab_height, " along side, depth ", tab_depth,
          " outward, protrusion ", tab_protrusion,
          " (centre offset ", TAB_H, " outside shoulder, ",
          TAB_PAST_PCT, "% of oval area past shoulder)"));
-echo(str("side arc: radius ", SIDE_R, " (= body_size)  centre (",
-         ARC_CX, ", ", ARC_CY, ")  corner blend centre (",
-         CORNER_CENTER[0], ", ", CORNER_CENTER[1], ")"));
+if (corner_radius > 0)
+    echo(str("side arc: radius ", SIDE_R, " (= body_size)  centre (",
+             ARC_CX, ", ", ARC_CY, ")  corner blend centre (",
+             CORNER_CENTER[0], ", ", CORNER_CENTER[1], ")"));
+else
+    echo(str("side arc: radius ", SIDE_R, " (= body_size)  centre (",
+             ARC_CX, ", ", ARC_CY, ")  sharp square corner (",
+             BODY_A, ", ", BODY_A, ")"));
 echo(str("root blend radius: ", root_blend,
          "  -> fillet meets side arc at y = ", Y_F));
 echo(str("socket mouth: nominal ", SOCKET_MOUTH_WIDTH,
@@ -295,8 +314,8 @@ echo(str("mating grid pitch: ", PITCH, " mm (x and y)"));
 
 // --- Parameter checks --------------------------------------------------
 assert(body_size > 0, "body_size must be > 0");
-assert(corner_radius > 0 && corner_radius < body_size / 2,
-       "corner_radius must be > 0 and smaller than body_size / 2");
+assert(corner_radius >= 0 && corner_radius < body_size / 2,
+       "corner_radius must be >= 0 and smaller than body_size / 2");
 assert(waist_pinch >= 0 && waist_pinch < body_size / 2,
        "waist_pinch must be >= 0 and smaller than body_size / 2");
 assert(tab_height > 0 && tab_depth > 0 && tab_protrusion > 0,
@@ -316,15 +335,16 @@ assert(root_blend < 0.0001 || root_blend < 0.95 * TAB_H,
 assert(Y_F > 0.05 && Y_F < CORNER_P[1] - 0.02,
        str("the side arc between root blend (y=", Y_F, ") and corner blend (y=",
            CORNER_P[1], ") is too short; reduce root_blend or waist_pinch"));
-assert(CORNER_DANG > 1 && CORNER_DANG < 179,
-       str("corner blend arc span is ", CORNER_DANG, " deg; adjust corner_radius or waist_pinch"));
+if (corner_radius > 0)
+    assert(CORNER_DANG > 1 && CORNER_DANG < 179,
+           str("corner blend arc span is ", CORNER_DANG, " deg; adjust corner_radius or waist_pinch"));
 assert(SNAP_INTERFERENCE > 0,
        str("printed snap interference is ", SNAP_INTERFERENCE,
            " mm (nominal tab_height - socket_mouth = ", SNAP_NOMINAL,
            " mm, minus 2 * clearance = ", 2 * clearance,
            " mm): reduce clearance or root_blend, or increase tab_height / tab_protrusion / tab_depth"));
 assert(clearance >= 0, "clearance cannot be negative");
-assert(RC_PRINT > 0, "clearance is too large for corner_radius");
+assert(RC_PRINT >= 0, "clearance is too large for corner_radius");
 assert(thickness > 0, "thickness must be > 0");
 assert(edge_chamfer >= 0, "edge_chamfer cannot be negative");
 
@@ -366,7 +386,7 @@ function qpts(fn) =
         max(10, ceil(fn * THETA_T / 360)),   // oval arc
         max(4,  ceil(fn / 8)),               // root fillet
         max(8,  ceil(fn / 4)),               // circular body side
-        max(6,  ceil(fn / 8))                // corner blend arc
+        corner_radius > 0 ? max(6, ceil(fn / 8)) : 0   // corner blend arc (none if corner_radius = 0)
     );
 
 // Nominal quadrant (+X, +Y), ordered from right tab tip -> corner blend ->
@@ -377,20 +397,34 @@ function qpts(fn) =
 //   top socket  = diagonal mirror of C, then mirror across y = BODY_A:
 //                 (x, y) -> (y, 2*BODY_A - x)
 function quarter_points(n_ell, n_fil, n_body, n_corner) =
-    let (C = profile_points(n_ell, n_fil, n_body),
-         N = len(C))
-    concat(
-        // right half: oval tab + root blend + circular side arc
-        C,
-        // rounded corner blend (first point duplicates CORNER_P)
-        [for (i = [1 : n_corner])
-            let (ang = CORNER_ANG_P + CORNER_DANG * i / n_corner)
-            [CORNER_CENTER[0] + corner_radius * cos(ang),
-             CORNER_CENTER[1] + corner_radius * sin(ang)]],
-        // top half: socket profile, from CORNER_PT back to socket bottom
-        [for (i = [N - 2 : -1 : 0])
-            let (p = C[i])
-            [p[1], 2 * BODY_A - p[0]]]
+    let (C0 = profile_points(n_ell, n_fil, n_body),
+         N0 = len(C0),
+         // With no corner blend (corner_radius = 0) the side arc's last
+         // point is replaced by the exact square corner (BODY_A, BODY_A).
+         // The socket list then starts at that same point (i = N0 - 1).
+         C = corner_radius > 0 ? C0
+             : concat([for (i = [0 : N0 - 2]) C0[i]],
+                      [[BODY_A, BODY_A]]),
+         N = len(C),
+         // With no corner blend the socket list starts at the square
+         // corner (i = N - 1) instead of skipping it (i = N - 2).
+         top_first = corner_radius > 0 ? N - 2 : N - 1)
+    dedupe(
+        concat(
+            // right half: oval tab + root blend + circular side arc
+            C,
+            // rounded corner blend (first point duplicates CORNER_P)
+            n_corner > 0
+                ? [for (i = [1 : n_corner])
+                    let (ang = CORNER_ANG_P + CORNER_DANG * i / n_corner)
+                    [CORNER_CENTER[0] + corner_radius * cos(ang),
+                     CORNER_CENTER[1] + corner_radius * sin(ang)]]
+                : [],
+            // top half: socket profile, from CORNER_PT back to socket bottom
+            [for (i = [top_first : -1 : 0])
+                let (p = C[i])
+                [p[1], 2 * BODY_A - p[0]]]
+        )
     );
 
 // Full outline: mirror the quadrant across the Y axis, then across the
@@ -529,6 +563,7 @@ if (part == "single") {
 //                        left-to-right and top-to-bottom. The four body
 //                        corners should form a square; use the average.
 //  3. corner_radius   -> radius of a rounded shoulder corner.
+//                        Set 0 for sharp (square) corners.
 //  4. tab_height      -> height of one oval tab along the side of the piece
 //                        (across its widest part).
 //  5. tab_depth       -> outward depth of the oval tab, tip to the point
