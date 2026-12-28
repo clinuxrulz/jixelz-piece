@@ -126,7 +126,7 @@ thickness = 2.00;
 // NOTE: clearance also reduces the snap interference by 2 * clearance
 // (watch the echoed value; if it goes negative, reduce root_blend or
 // increase tab_height/tab_protrusion/tab_depth).
-clearance = 0.08;
+clearance = 0.04;
 
 // Chamfer on the top and bottom edges. 0 = straight vertical walls.
 edge_chamfer = 0.00; // 0.2
